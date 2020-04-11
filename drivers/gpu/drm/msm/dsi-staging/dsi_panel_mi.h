@@ -16,6 +16,8 @@
 #ifndef _DSI_PANEL_MI_H_
 #define _DSI_PANEL_MI_H_
 
+#define DEFAULT_FOD_OFF_DIMMING_DELAY	170
+
 enum bkl_dimming_state {
 	STATE_NONE,
 	STATE_DIM_BLOCK,
@@ -70,6 +72,8 @@ enum DISPPARAM_MODE {
 	DISPPARAM_CRC_OFF = 0xF00000,
 	DISPPARAM_FOD_BACKLIGHT_ON = 0x1000000,
 	DISPPARAM_FOD_BACKLIGHT_OFF = 0x2000000,
+	DISPPARAM_ELVSS_DIMMING_ON = 0x3000000,
+	DISPPARAM_ELVSS_DIMMING_OFF = 0x4000000,
 };
 
 static int panel_disp_param_send_lock(struct dsi_panel *panel, int param);
