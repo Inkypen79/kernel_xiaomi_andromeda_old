@@ -1,5 +1,4 @@
-/* Copyright (c) 2012-2018, The Linux Foundation. All rights reserved.
- * Copyright (C) 2019 XiaoMi, Inc.
+/* Copyright (c) 2012-2019, The Linux Foundation. All rights reserved.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 and
@@ -824,12 +823,14 @@ int msm_vdec_inst_init(struct msm_vidc_inst *inst)
 		inst->decode_batching = true;
 
 		mutex_lock(&core->lock);
-
 		list_for_each_entry(temp, &core->instances, list) {
-			if (temp != inst && temp->state != MSM_VIDC_CORE_INVALID &&
-				is_decode_session(temp) && !is_thumbnail_session(temp)) {
+			if (temp != inst &&
+				temp->state != MSM_VIDC_CORE_INVALID &&
+				is_decode_session(temp) &&
+				!is_thumbnail_session(temp)) {
 				inst->decode_batching = false;
-				dprintk(VIDC_DBG, "decode-batching disabled in multiple sessions\n");
+				dprintk(VIDC_DBG,
+					"decode-batching disabled in multiple sessions\n");
 				break;
 			}
 		}
@@ -1041,6 +1042,11 @@ int msm_vdec_s_ctrl(struct msm_vidc_inst *inst, struct v4l2_ctrl *ctrl)
 		pdata = &property_val;
 		dprintk(VIDC_DBG, "Setting secure mode to: %d\n",
 				!!(inst->flags & VIDC_SECURE));
+		if (msm_comm_check_for_inst_overload(inst->core)) {
+			dprintk(VIDC_ERR,
+				"Secure Instance reached Max limit, rejecting session\n");
+			return -ENOTSUPP;
+		}
 		break;
 	case V4L2_CID_MPEG_VIDC_VIDEO_EXTRADATA:
 		property_id = HAL_PARAM_INDEX_EXTRADATA;
@@ -1223,7 +1229,8 @@ int msm_vdec_s_ctrl(struct msm_vidc_inst *inst, struct v4l2_ctrl *ctrl)
 				HAL_BUFFER_OUTPUT2);
 			if (rc) {
 				dprintk(VIDC_ERR,
-					"%s: Failed to set opb buffer count to FW\n");
+					"%s: Failed to set opb buffer count to FW\n",
+					__func__);
 				break;
 			}
 

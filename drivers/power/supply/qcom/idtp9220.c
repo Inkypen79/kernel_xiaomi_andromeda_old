@@ -1,12 +1,7 @@
 /**
- * @file   idtp9220.c
- * @author  <roy@ROY-PC>
- * @date   Sun Nov 22 11:50:06 2015
- *
- * @brief
- *
- *
+ * Copyright “Copyright (C) 2018 XiaoMi, Inc
  */
+
 #include <linux/module.h>
 #include <linux/kernel.h>
 #include <linux/slab.h>
@@ -76,7 +71,6 @@ struct idtp9220_device_info {
 	struct delayed_work	epp_connect_load_work;
 	struct delayed_work	cmd_check_work;
 	struct delayed_work	vout_regulator_work;
-	struct delayed_work	load_fod_param_work;
 	struct delayed_work	rx_vout_work;
 	struct delayed_work	dc_check_work;
 	struct delayed_work	fast_operate_work;
@@ -84,17 +78,7 @@ struct idtp9220_device_info {
 	struct delayed_work	bpp_e5_tx_work;
 	struct delayed_work	qc2_f1_tx_work;
 	struct delayed_work	qc3_epp_work;
-#ifdef IDTP9220_SRAM_UPDATE
-	struct delayed_work	sram_update_work;
-#endif
 
-/*
-#ifdef CONFIG_DRM
-	struct notifier_block		wireless_fb_notif;
-	struct mutex			screen_lock;
-	bool				screen_icl_status;
-#endif
-*/
 	bool				screen_on;
 	int tx_charger_type;
 	int status;
@@ -141,8 +125,6 @@ struct idtp9220_device_info {
 
 void idtp922x_request_adapter(struct idtp9220_device_info *di);
 static void idtp9220_set_charging_param(struct idtp9220_device_info *di);
-int program_fw(struct idtp9220_device_info *di, u16 destAddr, u8 *src, u32 size);
-static int program_bootloader(struct idtp9220_device_info *di);
 
 /*static int idt_signal_strength = 0;
 module_param_named(ss, idt_signal_strength, int, 0600);
@@ -150,13 +132,6 @@ module_param_named(ss, idt_signal_strength, int, 0600);
 
 static int idt_signal_range = 2;
 module_param_named(signal_range, idt_signal_range, int, 0644);
-
-/*
-#ifdef CONFIG_DRM
-static int wireless_fb_notifier_cb(struct notifier_block *self,
-		unsigned long event, void *data);
-#endif
-*/
 
 static int idtp9220_get_property_names(struct idtp9220_device_info *di)
 {
@@ -315,7 +290,7 @@ void idtp922x_request_uuid(struct idtp9220_device_info *di, int is_epp)
 {
 	ProPkt_Type pkt;
 	pkt.header = PROPRIETARY18;
-	if (is_epp)
+	if(is_epp)
 		pkt.cmd = BC_TX_HWID;
 	else
 		pkt.cmd = BC_TX_COMPATIBLE_HWID;
@@ -340,13 +315,21 @@ void idtp922x_retry_cmd(struct idtp9220_device_info *di)
 	idtp922x_sendPkt(di, &pkt);
 }
 
+static void idtp9220_int_enable(struct idtp9220_device_info *di)
+{
+	u8 int_val;
+	di->bus.read(di, REG_INTR_EN_L, &int_val);
+	di->bus.write(di, REG_INTR_EN_L, (int_val | OVER_EVENT_OCCUR));
+	dev_info(di->dev, "[idtp9220]: int enabled status 0x%x\n", (int_val | OVER_EVENT_OCCUR));
+}
+
 
 static int idtp9220_get_vout_regulator(struct idtp9220_device_info *di)
 {
 	u8 vout_l, vout_h;
 	u16 vout;
 
-	if (!di)
+	if(!di)
 		return 0;
 
 	di->bus.read(di, REG_REGULATOR_L, &vout_l);
@@ -382,7 +365,7 @@ static int idtp9220_set_vout_regulator(struct idtp9220_device_info *di, int mv)
 	u8 vout_l, vout_h;
 	u16 vout;
 
-	if (!di)
+	if(!di)
 		return 0;
 	vout_l = mv & 0xff;
 	vout_h = mv >> 8;
@@ -402,7 +385,7 @@ static int idtp9220_get_vbuck(struct idtp9220_device_info *di)
 	u8 vbuck_l, vbuck_h;
 	u16 vbuck_ret;
 
-	if (!di)
+	if(!di)
 		return 0;
 
 	di->bus.read(di, 0x08, &vbuck_l);
@@ -417,7 +400,7 @@ static int idtp9220_get_vout(struct idtp9220_device_info *di)
 {
 	u8 vout_l, vout_h;
 
-	if (!di)
+	if(!di)
 		return 0;
 
 	di->bus.read(di, REG_ADC_VOUT_L, &vout_l);
@@ -431,7 +414,7 @@ static int idtp9220_get_vout(struct idtp9220_device_info *di)
 static void idtp9220_set_vout(struct idtp9220_device_info *di, int mv)
 {
 	u8 val;
-	if (!di)
+	if(!di)
 		return;
 	val = (mv -3500)/100;
 	di->bus.write(di, REG_VOUT_SET, val);
@@ -440,7 +423,7 @@ static void idtp9220_set_vout(struct idtp9220_device_info *di, int mv)
 
 static void idtp9220_set_reset(struct idtp9220_device_info *di)
 {
-	if (!di)
+	if(!di)
 		return;
 	di->bus.write(di, REG_RX_RESET, 0x01);
 	dev_info(di->dev, "[idtp9220]: set RX reset\n");
@@ -465,7 +448,7 @@ static int idtp9220_get_iout(struct idtp9220_device_info *di)
 {
 	u8 cout_l, cout_h;
 
-	if (!di)
+	if(!di)
 		return 0;
 
 	di->bus.read(di, REG_RX_LOUT_L, &cout_l);
@@ -521,24 +504,6 @@ static int idtp9220_get_power_max(struct idtp9220_device_info *di)
 	return power_max;
 }
 
-/*
-static int idtp9220_get_signal_strength(struct idtp9220_device_info *di)
-{
-	u8 ss;
-
-	di->bus.read(di, REG_SIGNAL_STRENGTH, &ss);
-	if(ss >= 95)
-		idt_signal_range = 1;
-	else
-		idt_signal_range = 0;
-
-	dev_info(di->dev, "[idt] signal strength: %d\n", ss);
-	di->ss = idt_signal_range;
-
-	return ss;
-}
-*/
-
 static void idtp9220_send_device_auth(struct idtp9220_device_info *di)
 {
 	di->bus.write(di, REG_SSCMND, SEND_DEVICE_AUTH);
@@ -546,8 +511,8 @@ static void idtp9220_send_device_auth(struct idtp9220_device_info *di)
 
 
 static ssize_t chip_version_show(struct device *dev,
-		      struct device_attribute *attr,
-		      char *buf)
+			         struct device_attribute *attr,
+			         char *buf)
 {
 	u8 chip_id_l, chip_id_h, chip_rev, cust_id, status, vset;
 	u8 fw_otp_ver[4], fw_app_ver[4];
@@ -572,8 +537,8 @@ static ssize_t chip_version_show(struct device *dev,
 
 /* voltage limit attrs */
 static ssize_t chip_vout_show(struct device *dev,
-		   struct device_attribute *attr,
-		   char *buf)
+			      struct device_attribute *attr,
+			      char *buf)
 {
 	struct i2c_client *client = container_of(dev, struct i2c_client, dev);
 	struct idtp9220_device_info *di = i2c_get_clientdata(client);
@@ -585,9 +550,9 @@ static ssize_t chip_vout_show(struct device *dev,
 }
 
 static ssize_t chip_vout_store(struct device *dev,
-		    struct device_attribute *attr,
-		    const char *buf,
-		    size_t count)
+			       struct device_attribute *attr,
+			       const char *buf,
+			       size_t count)
 {
 	int index;
 	struct i2c_client *client = container_of(dev, struct i2c_client, dev);
@@ -607,8 +572,8 @@ static ssize_t chip_vout_store(struct device *dev,
 }
 
 static ssize_t vout_regulator_show(struct device *dev,
-		   struct device_attribute *attr,
-		   char *buf)
+			      struct device_attribute *attr,
+			      char *buf)
 {
 	struct i2c_client *client = container_of(dev, struct i2c_client, dev);
 	struct idtp9220_device_info *di = i2c_get_clientdata(client);
@@ -622,9 +587,9 @@ static ssize_t vout_regulator_show(struct device *dev,
 #define VOUT_MIN_4900_MV	4900
 #define VOUT_MAX_10000_MV	10000
 static ssize_t vout_regulator_store(struct device *dev,
-		    struct device_attribute *attr,
-		    const char *buf,
-		    size_t count)
+			       struct device_attribute *attr,
+			       const char *buf,
+			       size_t count)
 {
 	int vout;
 	struct i2c_client *client = container_of(dev, struct i2c_client, dev);
@@ -632,7 +597,7 @@ static ssize_t vout_regulator_store(struct device *dev,
 
 	vout = (int)simple_strtoul(buf, NULL, 10);
 	if ((vout <= VOUT_MIN_4900_MV) || (vout > VOUT_MAX_10000_MV)) {
-		dev_err(di->dev, "Store Val %s : %ld is invalid!\n", buf, vout);
+		dev_err(di->dev, "Store Val %s : %ld is invalid!\n", buf, vout );
 		return count;
 	}
 	idtp9220_set_vout_regulator(di, vout);
@@ -642,8 +607,8 @@ static ssize_t vout_regulator_store(struct device *dev,
 
 /* current attrs */
 static ssize_t chip_iout_show(struct device *dev,
-		   struct device_attribute *attr,
-		   char *buf)
+			      struct device_attribute *attr,
+			      char *buf)
 {
 	struct i2c_client *client = container_of(dev, struct i2c_client, dev);
 	struct idtp9220_device_info *di = i2c_get_clientdata(client);
@@ -655,9 +620,9 @@ static ssize_t chip_iout_show(struct device *dev,
 }
 
 static ssize_t chip_iout_store(struct device *dev,
-		    struct device_attribute *attr,
-		    const char *buf,
-		    size_t count)
+			       struct device_attribute *attr,
+			       const char *buf,
+			       size_t count)
 {
 	int index;
 	struct i2c_client *client = container_of(dev, struct i2c_client, dev);
@@ -676,8 +641,8 @@ static ssize_t chip_iout_store(struct device *dev,
 }
 
 static ssize_t chip_freq_show(struct device *dev,
-		   struct device_attribute *attr,
-		   char *buf)
+			      struct device_attribute *attr,
+			      char *buf)
 {
 	struct i2c_client *client = container_of(dev, struct i2c_client, dev);
 	struct idtp9220_device_info *di = i2c_get_clientdata(client);
@@ -691,7 +656,7 @@ static ssize_t chip_freq_show(struct device *dev,
 static void idtp9220_charging_info(struct idtp9220_device_info *di)
 {
 	int vbuck_ret = 0;
-	if (!di)
+	if(!di)
 		return;
 
 	idtp9220_get_vout(di);
@@ -701,13 +666,13 @@ static void idtp9220_charging_info(struct idtp9220_device_info *di)
 	vbuck_ret = idtp9220_get_vbuck(di);
 
 	dev_info(di->dev, "%s:Vout:%dmV,Iout:%dmA,Freq:%dKHz,Vrect:%dmV,SS:%d, Vbuck:%d\n", __func__,
-		 di->vout, di->iout, di->f, di->vrect, di->ss, vbuck_ret);
+			di->vout, di->iout, di->f, di->vrect, di->ss, vbuck_ret);
 }
 
 /* chip enable attrs */
 static ssize_t chip_enable_show(struct device *dev,
-		   struct device_attribute *attr,
-		   char *buf)
+			      struct device_attribute *attr,
+			      char *buf)
 {
 	int ret;
 	struct i2c_client *client = container_of(dev, struct i2c_client, dev);
@@ -727,15 +692,15 @@ static ssize_t chip_enable_show(struct device *dev,
 
 static int idtp9220_set_present(struct idtp9220_device_info *di, int enable)
 {
-        int ret = 0;
+	int ret = 0;
 
 	dev_info(di->dev, "[idtp] dc plug %s\n", enable ? "in" : "out");
-	if (enable)
+	if(enable)
 	{
 		di->dcin_present = true;
 		di->ss = 1;
 	} else {
-		schedule_delayed_work(&di->fast_operate_work, msecs_to_jiffies(20));
+		schedule_delayed_work(&di->fast_operate_work, msecs_to_jiffies(200));
 		di->status = NORMAL_MODE;
 		di->count_9v = 0;
 		di->count_5v = 0;
@@ -798,9 +763,9 @@ static int idtp9220_set_enable_mode(struct idtp9220_device_info *di, int enable)
 }
 
 static ssize_t chip_enable_store(struct device *dev,
-		    struct device_attribute *attr,
-		    const char *buf,
-		    size_t count)
+			       struct device_attribute *attr,
+			       const char *buf,
+			       size_t count)
 {
 	int ret, enable;
 	struct i2c_client *client = container_of(dev, struct i2c_client, dev);
@@ -814,37 +779,12 @@ static ssize_t chip_enable_store(struct device *dev,
 	return count;
 }
 
-/*print the result of fw program*/
-static ssize_t chip_fw_show(struct device *dev,
-		   struct device_attribute *attr,
-		   char *buf)
-{
-	int ret = 0;
-	struct i2c_client *client = container_of(dev, struct i2c_client, dev);
-	struct idtp9220_device_info *di = i2c_get_clientdata(client);
-
-	idtp9220_set_toggle_mode(di);
-	msleep(1000);
-
-	if (!program_fw(di, 0x0000, idt_firmware_otp, sizeof(idt_firmware_otp))) {
-		dev_err(&client->dev, "program fw failed.\n");
-		ret = 0;
-	} else {
-		dev_err(&client->dev, "program fw sucess.\n");
-		ret = 1;
-	}
-	return sprintf(buf, "Chip enable: %d\n", ret);
-}
-
-
-
 static DEVICE_ATTR(chip_enable, S_IWUSR | S_IRUGO, chip_enable_show, chip_enable_store);
 static DEVICE_ATTR(chip_version, S_IRUGO, chip_version_show, NULL);
 static DEVICE_ATTR(chip_vout, S_IWUSR | S_IRUGO, chip_vout_show, chip_vout_store);
 static DEVICE_ATTR(chip_iout, S_IWUSR | S_IRUGO, chip_iout_show, chip_iout_store);
 static DEVICE_ATTR(chip_freq, S_IRUGO, chip_freq_show, NULL);
 static DEVICE_ATTR(vout_regulator, S_IWUSR | S_IRUGO, vout_regulator_show, vout_regulator_store);
-static DEVICE_ATTR(chip_fw, S_IWUSR | S_IRUGO, chip_fw_show, NULL);
 
 static struct attribute *sysfs_attrs[] = {
 	&dev_attr_chip_version.attr,
@@ -853,153 +793,12 @@ static struct attribute *sysfs_attrs[] = {
 	&dev_attr_chip_freq.attr,
 	&dev_attr_chip_enable.attr,
 	&dev_attr_vout_regulator.attr,
-	&dev_attr_chip_fw.attr,
 	NULL,
 };
 
 static const struct attribute_group sysfs_group_attrs = {
 	.attrs = sysfs_attrs,
 };
-
-#if 1
-static int program_bootloader(struct idtp9220_device_info *di)
-{
-	int i, rc = 0;
-	int len;
-
-	len = sizeof(bootloader_data);
-
-	for (i = 0; i < len; i++) {
-		rc = di->bus.write(di, 0x1c00+i, bootloader_data[i]);
-		if (rc)
-			return rc;
-	}
-
-	return 0;
-}
-
-int program_fw(struct idtp9220_device_info *di, u16 destAddr, u8 *src, u32 size) {
-	int i, j;
-	u8 data = 0;
-
-	//  === Step-1 ===
-	// Transfer 9220 boot loader code "OTPBootloader" to 9220 SRAM
-	// - Setup 9220 registers before transferring the boot loader code
-	// - Transfer the boot loader code to 9220 SRAM
-	// - Reset 9220 => 9220 M0 runs the boot loader
-	//
-	di->bus.read(di, 0x5870, &data);
-	printk(KERN_EMERG "0x5870 %s:%d :%02x\n", __func__, __LINE__, data);
-	di->bus.read(di, 0x5874, &data);
-	printk(KERN_EMERG "0x5874 %s:%d :%02x\n", __func__, __LINE__, data);
-	if (di->bus.write(di, 0x3000, 0x5a)) return false;
-	if (di->bus.write(di, 0x3040, 0x10)) return false;
-	if (program_bootloader(di)) return false;
-
-	di->bus.write(di, 0x0400, 0x00);
-	if (di->bus.write(di, 0x3048, 0x80)) return false;
-
-	/* ignoreNAK */
-	di->bus.write(di, 0x3040, 0x80);
-	mdelay(100);
-	printk(KERN_EMERG "%s:%d\n", __func__, __LINE__);
-
-	//
-	// === Step-2 ===
-	// Program OTP image data to 9220 OTP memory
-	//
-	for (i = destAddr; i < destAddr+size; i += 128) {
-		//
-		// Build a packet
-		//
-		char sBuf[136];
-		u16 StartAddr = (u16)i;
-		u16 CheckSum = StartAddr;
-		u16 CodeLength = 128;
-		int retry_cnt=0;
-
-		memset(sBuf, 0, 136);
-
-		//(1) Copy the 128 bytes of the OTP image data to the packet data buffer
-		//    Array.Copy(srcData, i + srcOffs, sBuf, 8, 128);// Copy 128 bytes from srcData (starting at i+srcOffs)
-		memcpy(sBuf+8, src, 128);
-		src+=128;
-		// to sBuf (starting at 8)
-		//srcData     --- source array
-		//i + srcOffs     --- start index in source array
-		//sBuf         --- destination array
-		//8         --- start index in destination array
-		//128         --- elements to copy
-
-		for (j = 127; j >= 0; j--)
-			CheckSum += sBuf[j + 8];
-		CheckSum += CodeLength;
-
-		memcpy(sBuf+2, &StartAddr, 2);
-		memcpy(sBuf+4, &CodeLength, 2);
-		memcpy(sBuf+6, &CheckSum, 2);
-
-		//
-		// Send the current packet to 9220 SRAM via I2C
-		//
-
-		// read status is guaranteed to be != 1 at this point
-		for (j=0; j<CodeLength+8; j++) {
-			if (di->bus.write(di, 0x400+j, sBuf[j])) {
-				printk("ERROR: on writing to OTP buffer");
-				return false;
-			}
-		}
-
-		//
-		// Write 1 to the Status in the SRAM. This informs the 9220 to start programming the new packet
-		// from SRAM to OTP memory
-		//
-		if (di->bus.write(di, 0x400, 1))    {
-			printk("ERROR: on OTP buffer validation");
-			return false;
-		}
-
-
-		//
-		// Wait for 9220 bootloader to complete programming the current packet image data from SRAM to the OTP.
-		// The boot loader will update the Status in the SRAM as follows:
-		//     Status:
-		//     "0" - reset value (from AP)
-		//     "1" - buffer validated / busy (from AP)
-		//     "2" - finish "OK" (from the boot loader)
-		//     "4" - programming error (from the boot loader)
-		//     "8" - wrong check sum (from the boot loader)
-		//     "16"- programming not possible (try to write "0" to bit location already programmed to "1")
-		//         (from the boot loader)
-
-		//        DateTime startT = DateTime.Now;
-		do {
-			mdelay(100);
-			di->bus.read(di, 0x400, sBuf);
-			if (sBuf[0] == 1) {
-				printk("ERROR: Programming OTP buffer status sBuf:%02x i:%d\n", sBuf[0], i);
-			}
-			if (retry_cnt++ > 5)
-				break;
-		} while (sBuf[0] == 1);
-
-		if (sBuf[0] != 2) {
-			printk("ERROR: buffer write to OTP returned status:%d :%s\n" , sBuf[0], "X4");
-			return false;
-		} else {
-			printk("Program OTP 0x%04x\n", i);
-		}
-	}
-
-	// === Step-3 ===
-	// Restore system (Need to reset or power cycle 9220 to run the OTP code)
-	//
-	if (di->bus.write(di, 0x3000, 0x5a)) return false;
-	if (di->bus.write(di, 0x3048, 0x00)) return false;
-	return true;
-}
-#endif
 
 static int idtp9220_parse_dt(struct idtp9220_device_info *di)
 {
@@ -1015,7 +814,7 @@ static int idtp9220_parse_dt(struct idtp9220_device_info *di)
 		return -EINVAL;
 
 	di->dt_props.enable_gpio = of_get_named_gpio(node, "idt,enable", 0);
-        if ((!gpio_is_valid(di->dt_props.enable_gpio)))
+	if ((!gpio_is_valid(di->dt_props.enable_gpio)))
 		return -EINVAL;
 
 	di->dt_props.wpc_det_gpio = of_get_named_gpio(node, "idt,wpc-det", 0);
@@ -1131,6 +930,7 @@ static bool need_irq_cleared(struct idtp9220_device_info *di)
 #define ADAPTER_EPP_MI_VOL	15000
 #define EPP_VOL_THRESHOLD	12000
 #define EPP_VOL_LIM_THRESHOLD	13000
+#define BPP_VOL_LIM_THRESHOLD	10000
 #define CHARGING_PERIOD_S	10
 #define TAPER_CURR_Limit	950000
 
@@ -1140,7 +940,7 @@ static void idtp9220_monitor_work(struct work_struct *work)
 			container_of(work, struct idtp9220_device_info,
 			chg_monitor_work.work);
 
-        idtp9220_charging_info(di);
+	idtp9220_charging_info(di);
 
 	idtp9220_set_charging_param(di);
 
@@ -1187,7 +987,7 @@ static void idtp9220_fast_operate_work(struct work_struct *work)
 	union power_supply_propval val = {0, };
 
 	ret = idtp9220_get_property_names(di);
-	if (ret < 0)
+	if(ret < 0)
 		return;
 
 	power_supply_get_property(di->usb_psy,
@@ -1207,7 +1007,8 @@ static void idtp9220_fast_operate_work(struct work_struct *work)
 		 * connector while wireless charging. WR for this situation.
 		 */
 		if ((!usb_present && ret) || (usb_present && ret
-			&& typec_mode == POWER_SUPPLY_TYPEC_SINK_AUDIO_ADAPTER)){
+			&& (typec_mode == POWER_SUPPLY_TYPEC_SINK_AUDIO_ADAPTER
+			|| typec_mode == POWER_SUPPLY_TYPEC_NONE))){
 			dev_info(di->dev, "dc out but power_good high, reset by sleep\n");
 			idtp9220_set_enable_mode(di, false);
 			msleep(10);
@@ -1229,23 +1030,25 @@ static void idtp9220_chg_detect_work(struct work_struct *work)
 	dev_info(di->dev, "[idt] enter %s\n", __func__);
 
 	rc = idtp9220_get_property_names(di);
-	if (rc < 0)
+	if(rc < 0)
 		return;
 
+	/*set idtp9220 into sleep mode when usbin*/
 
 	power_supply_get_property(di->usb_psy,
 			POWER_SUPPLY_PROP_ONLINE, &val);
-	if (val.intval) {
+	if(val.intval) {
 		dev_info(di->dev, "[idt] usb_online:%d set chip disable\n", val.intval);
-			 idtp9220_set_enable_mode(di, false);
+		idtp9220_set_enable_mode(di, false);
 		return;
 	}
 
-	if (di->dc_psy) {
+	if(di->dc_psy) {
 		power_supply_get_property(di->dc_psy,
 			POWER_SUPPLY_PROP_ONLINE, &val);
 		dev_info(di->dev, "[idt] dc_online %d\n", val.intval);
-		if (val.intval && di->wireless_psy) {
+		if(val.intval && di->wireless_psy) {
+			idtp9220_int_enable(di);
 			wk_val.intval = 1;
 			power_supply_set_property(di->wireless_psy,
 					POWER_SUPPLY_PROP_WIRELESS_WAKELOCK, &wk_val);
@@ -1263,7 +1066,7 @@ static void idtp9220_chg_detect_work(struct work_struct *work)
 
 #define DC_LOAD_CURRENT 2000000
 #define DC_FUL_CURRENT 50000
-#define SCREEN_OFF_FUL_CURRENT 100000
+#define SCREEN_OFF_FUL_CURRENT 220000
 #define DC_LOW_CURRENT 350000
 #define DC_SDP_CURRENT 500000
 #define DC_DCP_CURRENT 500000
@@ -1273,14 +1076,14 @@ static void idtp9220_chg_detect_work(struct work_struct *work)
 #define DC_QC3_CURRENT 1400000
 #define DC_QC2_CURRENT 1100000
 #define DC_BPP_CURRENT 850000
-#define DC_BPP_AUTH_FAIL_CURRENT 1000000
+#define DC_BPP_AUTH_FAIL_CURRENT 800000
 #define ICL_EXCHANGE_CURRENT 600000
 #define ICL_EXCHANGE_COUNT   5 /*5 = 1min*/
 #define EXCHANGE_9V          0x0
 #define EXCHANGE_5V          0x1
 #define EXCHANGE_15V         0x0
 #define EXCHANGE_12V         0x1
-#define LIMIT_EPP_IOUT 650
+#define LIMIT_EPP_IOUT 500
 #define LIMIT_BPP_IOUT 400
 #define LIMIT_SOC 80
 #define TAPER_SOC 95
@@ -1325,8 +1128,6 @@ static void idtp9220_cmd_check_work(struct work_struct *work)
 	idtp922x_get_tx_vin(di);
 	if (di->power_off_mode) {
 		schedule_delayed_work(&di->vout_regulator_work,
-							msecs_to_jiffies(0));
-		schedule_delayed_work(&di->load_fod_param_work,
 							msecs_to_jiffies(10));
 	}
 
@@ -1409,7 +1210,7 @@ static void idtp9220_bpp_e5_tx_work(struct work_struct *work)
 	 * 9V-->5V check 6 times
 	 * 5V-->9v check 3 times
 	 */
-	if (di->count_5v > ICL_EXCHANGE_COUNT ||
+	if(di->count_5v > ICL_EXCHANGE_COUNT ||
 			(di->exchange == EXCHANGE_5V && di->count_9v <= ICL_EXCHANGE_COUNT - 3))
 	{
 		dev_info(di->dev, "iout less than 500mA ,set vout to 6.5v\n");
@@ -1505,9 +1306,9 @@ static void idtp9220_bpp_e5_tx_work(struct work_struct *work)
 			adapter_vol, di->last_bpp_vout);
 		if (adapter_vol > BPP_VOL_THRESHOLD) {
 			idtp922x_set_adap_vol(di, adapter_vol);
-			msleep(100);
+			msleep(200);
 			idtp9220_set_vout_regulator(di, vbuck);
-			msleep(100);
+			msleep(200);
 		} else {
 			idtp9220_set_vout_regulator(di, 5800);
 			msleep(100);
@@ -1526,6 +1327,10 @@ static void idtp9220_bpp_e5_tx_work(struct work_struct *work)
 		dev_info(di->dev, "bpp_10w, set new icl: %d, last_icl: %d\n",
 			icl_curr, di->last_bpp_icl);
 		di->last_bpp_icl = icl_curr;
+		if ((adapter_vol == ADAPTER_BPP_QC_VOL) && (!di->bpp_vout_rise)) {
+			dev_info(di->dev, "bpp_10w, vout lower than 8v, set 500mA\n");
+			icl_curr = min(DC_SDP_CURRENT, icl_curr);
+		}
 		idtp922x_set_pmi_icl(di, icl_curr);
 	}
 }
@@ -1548,17 +1353,6 @@ static void idtp9220_qc2_f1_tx_work(struct work_struct *work)
 		power_supply_get_property(di->batt_psy,
 				POWER_SUPPLY_PROP_CAPACITY, &val);
 		soc = val.intval;
-	}
-
-	if (soc >= 95)
-		dc_icl = DC_DCP_CURRENT;
-	if (soc == 100)
-		dc_icl = DC_LOW_CURRENT;
-
-	if (soc == FULL_SOC && batt_sts == POWER_SUPPLY_STATUS_FULL) {
-		dev_info(di->dev, "qc2+f1_tx, full mode set vout to 8V,icl to 100mA\n");
-		vout = VOUT_VAL_8000_MV;
-		dc_icl = SCREEN_OFF_FUL_CURRENT;
 	}
 
 	if (vout != di->last_qc2_vout) {
@@ -1584,33 +1378,8 @@ static void idtp9220_qc3_epp_work(struct work_struct *work)
 	struct idtp9220_device_info *di =
 			container_of(work, struct idtp9220_device_info,
 			qc3_epp_work.work);
-	int soc = 0, batt_sts = 0;
 	int adapter_vol = 0;
 	int dc_icl = DC_MI_STEP1_CURRENT;
-	union power_supply_propval val = {0, };
-
-	if (di->batt_psy) {
-		power_supply_get_property(di->batt_psy,
-				POWER_SUPPLY_PROP_STATUS, &val);
-		batt_sts = val.intval;
-
-		power_supply_get_property(di->batt_psy,
-				POWER_SUPPLY_PROP_CAPACITY, &val);
-		soc = val.intval;
-	}
-
-	if (soc >= 95)
-		dc_icl = DC_DCP_CURRENT;
-
-	if (soc == 100) {
-		dc_icl = DC_LOW_CURRENT;
-		adapter_vol = VBUCK_FULL_VOL;
-	}
-
-	if (soc == FULL_SOC && batt_sts == POWER_SUPPLY_STATUS_FULL) {
-		dc_icl = SCREEN_OFF_FUL_CURRENT;
-		adapter_vol = VBUCK_FULL_VOL;
-	}
 
 	if (adapter_vol != di->last_qc3_vout) {
 		dev_info(di->dev, "qc3 epp, set new vout: %d, last_vout: %d\n",
@@ -1627,8 +1396,6 @@ static void idtp9220_qc3_epp_work(struct work_struct *work)
 		if (dc_icl == DC_MI_STEP1_CURRENT) {
 			schedule_delayed_work(&di->vout_regulator_work,
 					msecs_to_jiffies(0));
-			schedule_delayed_work(&di->load_fod_param_work,
-					msecs_to_jiffies(10));
 		}
 		idtp922x_set_pmi_icl(di, dc_icl);
 	}
@@ -1651,12 +1418,12 @@ static void idtp9220_vout_regulator_work(struct work_struct *work)
 		soc = val.intval;
 	}
 
-	if (di)
+	if(di)
 		idtp9220_get_vout(di);
 	else
 		return;
 
-	if (di->epp)
+	if(di->epp)
 		vinc = (di->vout > EPP_VOL_THRESHOLD) ? 1 : 0;
 	else
 		vinc = (di->vout > BPP_VOL_THRESHOLD) ? 1 : 0;
@@ -1669,13 +1436,13 @@ static void idtp9220_vout_regulator_work(struct work_struct *work)
 		goto out;
 	}
 
-	if (di->epp && (vinc || di->is_epp_qc3 || di->is_vin_limit) && soc < 95) {
+	if(di->epp && (vinc || di->is_epp_qc3 || di->is_vin_limit) && soc < 95) {
 		ret = idtp9220_get_property_names(di);
 		if (di->wireless_psy) {
 			val.intval = 1;
 			power_supply_set_property(di->wireless_psy, POWER_SUPPLY_PROP_WIRELESS_CP_EN, &val);
 			msleep(200);
-			if (!di->is_epp_qc3 && !di->is_vin_limit)
+			if(!di->is_epp_qc3 && !di->is_vin_limit)
 				idtp922x_set_pmi_icl(di, DC_MI_CURRENT);
 		} else
 			dev_err(di->dev, "[idt] no wireless psy\n");
@@ -1685,54 +1452,12 @@ out:
 	return;
 }
 
-static void idtp9220_load_fod_param_work(struct work_struct *work)
-{
-	struct idtp9220_device_info *di = container_of(work, struct idtp9220_device_info,
-					load_fod_param_work.work);
-
-	if (!di->vout)
-		idtp9220_get_vout(di);
-
-	if (di->vout > EPP_VOL_THRESHOLD) {
-		di->bus.write(di, 0x68, 0xFA);
-		di->bus.write(di, 0x69, 0x7F);
-		di->bus.write(di, 0x6A, 0xB4);
-		di->bus.write(di, 0x6B, 0x7F);
-		di->bus.write(di, 0x6C, 0x9B);
-		di->bus.write(di, 0x6D, 0x7F);
-		di->bus.write(di, 0x6E, 0x96);
-		di->bus.write(di, 0x6F, 0x50);
-		di->bus.write(di, 0x70, 0x8A);
-		di->bus.write(di, 0x71, 0x78);
-		di->bus.write(di, 0x72, 0x8A);
-		di->bus.write(di, 0x73, 0x55);
-	} else if (di->vout >= BPP_VOL_THRESHOLD
-			&& di->vout < EPP_VOL_LIM_THRESHOLD) {
-		di->bus.write(di, 0x68, 0x8C);
-		di->bus.write(di, 0x69, 0x53);
-		di->bus.write(di, 0x6A, 0x8C);
-		di->bus.write(di, 0x6B, 0x4D);
-		di->bus.write(di, 0x6C, 0x8C);
-		di->bus.write(di, 0x6D, 0x43);
-		di->bus.write(di, 0x6E, 0x84);
-		di->bus.write(di, 0x6F, 0x55);
-		di->bus.write(di, 0x70, 0x96);
-		di->bus.write(di, 0x71, 0xE7);
-		di->bus.write(di, 0x72, 0x96);
-		di->bus.write(di, 0x73, 0xDD);
-	}
-
-	dev_info(di->dev, "[idt] %s fod param load\n", (di->epp? "EPP+" : "BPP+"));
-
-	return;
-}
 static void idtp9220_set_charging_param(struct idtp9220_device_info *di)
 {
 	int soc = 0, health = 0, batt_sts = 0;
-	int adapter_vol = 0, icl_curr = 0, dc_level = 0;
+	int adapter_vol = 0, icl_curr = 0;
 	int cur_now = 0, vol_now = 0, vin_inc = 0;
 	union power_supply_propval val = {0, };
-	union power_supply_propval wk_val = {0, };
 
 		switch (di->tx_charger_type) {
 		case ADAPTER_QC2:
@@ -1741,7 +1466,7 @@ static void idtp9220_set_charging_param(struct idtp9220_device_info *di)
 			icl_curr = DC_QC2_CURRENT;
 			break;
 		case ADAPTER_QC3:
-			if (!di->epp) {
+			if(!di->epp) {
 				adapter_vol = ADAPTER_BPP_QC_VOL;
 				di->vbuck = VBUCK_QC_VOL;
 				icl_curr = DC_QC3_CURRENT;
@@ -1752,7 +1477,7 @@ static void idtp9220_set_charging_param(struct idtp9220_device_info *di)
 			break;
 		case ADAPTER_XIAOMI_PD:
 		case ADAPTER_PD:
-			if (di->epp) {
+			if(di->epp) {
 				di->vbuck = VBUCK_QC_VOL;
 				icl_curr = DC_QC3_CURRENT;
 			} else {
@@ -1761,7 +1486,7 @@ static void idtp9220_set_charging_param(struct idtp9220_device_info *di)
 			}
 			break;
 		case ADAPTER_AUTH_FAILED:
-			if (di->epp) {
+			if(di->epp) {
 				di->vbuck = VBUCK_QC_VOL;
 				if (di->power_max <= 10000)
 					icl_curr = ((di->power_max - 1000) / (VBUCK_QC_VOL/1000)) * 1000;
@@ -1786,7 +1511,8 @@ static void idtp9220_set_charging_param(struct idtp9220_device_info *di)
 			break;
 		case ADAPTER_XIAOMI_QC3:
 		case ADAPTER_ZIMI_CAR_POWER:
-			if (di->epp) {
+		case ADAPTER_XIAOMI_PD_40W:
+			if(di->epp) {
 				adapter_vol = ADAPTER_EPP_MI_VOL;
 				icl_curr = DC_MI_STEP1_CURRENT;
 			} else {
@@ -1821,7 +1547,7 @@ static void idtp9220_set_charging_param(struct idtp9220_device_info *di)
 
 	idtp9220_get_iout(di);
 
-	if ((batt_sts == POWER_SUPPLY_STATUS_DISCHARGING)
+	if((batt_sts == POWER_SUPPLY_STATUS_DISCHARGING)
 		&& di->dcin_present
 		&& di->power_good_flag) {
 			dev_info(di->dev, "discharge when dc and pwr present, reset chip\n");
@@ -1834,7 +1560,7 @@ static void idtp9220_set_charging_param(struct idtp9220_device_info *di)
 	/* adapter:qc2/qc3; tx:e5/d5x_10W;
 	 * vout/vbuck/psns is setted in delayed work
 	 */
-	if (adapter_vol == ADAPTER_BPP_QC_VOL && di->is_compatible_hwid) {
+	if(adapter_vol == ADAPTER_BPP_QC_VOL && di->is_compatible_hwid) {
 		schedule_delayed_work(&di->bpp_e5_tx_work, msecs_to_jiffies(0));
 		goto out;
 	}
@@ -1855,123 +1581,6 @@ static void idtp9220_set_charging_param(struct idtp9220_device_info *di)
 		goto out;
 	}
 
-	if (adapter_vol == ADAPTER_EPP_MI_VOL) {
-		if (di->batt_psy) {
-			power_supply_get_property(di->batt_psy,
-				POWER_SUPPLY_PROP_DC_THERMAL_LEVELS, &val);
-			dc_level = val.intval;
-			if ((dc_level >= 5) || (soc > LIMIT_SOC)) {
-				dev_info(di->dev, "set vin 12V for dc_level:%d, soc:%d\n", dc_level, soc);
-				adapter_vol = EPP_VOL_THRESHOLD;
-				di->is_vin_limit = 1;
-			} else
-				di->is_vin_limit = 0;
-		}
-
-		/* function start
-		 * set adapter vol by iout value, threshold is 650mA
-		 * lower than threshold will reduce to 12V, more than
-		 * threshold will lift to 15V:
-		 * 15V-->12V check 6 times
-		 * 12V-->15v check 3 times
-		 */
-		if (di->iout < LIMIT_EPP_IOUT && di->epp_exchange == EXCHANGE_15V) {
-			di->count_12v++;
-			di->count_15v = 0;
-		} else if (di->iout > LIMIT_EPP_IOUT && di->epp_exchange == EXCHANGE_12V) {
-			di->count_15v++;
-			di->count_12v = 0;
-		} else {
-			di->count_12v = 0;
-			di->count_15v = 0;
-		}
-		if (di->count_12v > ICL_EXCHANGE_COUNT ||
-				(di->epp_exchange == EXCHANGE_12V && di->count_15v <= ICL_EXCHANGE_COUNT - 3)) {
-			dev_info(di->dev, "iout less than 650mA ,set vin to 12V\n");
-			adapter_vol = EPP_VOL_THRESHOLD;
-			di->epp_exchange = EXCHANGE_12V;
-		} else if (di->count_15v > (ICL_EXCHANGE_COUNT - 3))
-			di->epp_exchange = EXCHANGE_15V;
-		/* function end */
-
-		switch (di->status) {
-			case NORMAL_MODE:
-				if (soc >= 97)
-					icl_curr = min(DC_BPP_CURRENT, icl_curr);
-				if (soc >= FULL_SOC) {
-					di->status = TAPER_MODE;
-					adapter_vol = EPP_VOL_THRESHOLD;
-					icl_curr = min(DC_SDP_CURRENT, icl_curr);
-				}
-				break;
-			case TAPER_MODE:
-				adapter_vol = EPP_VOL_THRESHOLD;
-				icl_curr = min(DC_SDP_CURRENT, icl_curr);
-
-				if (soc == FULL_SOC && batt_sts == POWER_SUPPLY_STATUS_FULL)
-					di->status = FULL_MODE;
-				else if (soc < FULL_SOC - 1)
-					di->status = NORMAL_MODE;
-				break;
-			case FULL_MODE:
-				dev_info (di->dev, "charge full set Vin 7V\n");
-				adapter_vol = VBUCK_FULL_VOL;
-				icl_curr = SCREEN_OFF_FUL_CURRENT;
-
-				if (batt_sts == POWER_SUPPLY_STATUS_CHARGING) {
-					di->status = RECHG_MODE;
-					icl_curr = DC_LOW_CURRENT;
-				}
-				break;
-			case RECHG_MODE:
-				dev_info (di->dev, "recharge mode set icl to 350mA\n");
-				if (soc < TAPER_SOC - 1)
-					di->status = NORMAL_MODE;
-				else if (batt_sts == POWER_SUPPLY_STATUS_FULL)
-					di->status = FULL_MODE;
-
-				adapter_vol = VBUCK_FULL_VOL;
-				icl_curr = DC_LOW_CURRENT;
-
-				if (di->wireless_psy) {
-					wk_val.intval = 1;
-					power_supply_set_property(di->wireless_psy,
-							POWER_SUPPLY_PROP_WIRELESS_WAKELOCK, &wk_val);
-				}
-				break;
-			default:
-				break;
-		}
-
-		switch(health) {
-			case POWER_SUPPLY_HEALTH_GOOD:
-				break;
-			case POWER_SUPPLY_HEALTH_COOL:
-				break;
-			case POWER_SUPPLY_HEALTH_WARM:
-				adapter_vol = EPP_VOL_THRESHOLD;
-				icl_curr = min(DC_SDP_CURRENT, icl_curr);
-				break;
-			case POWER_SUPPLY_HEALTH_OVERVOLTAGE:
-				adapter_vol = EPP_VOL_THRESHOLD;
-				icl_curr = min(SCREEN_OFF_FUL_CURRENT, icl_curr);
-				break;
-			case POWER_SUPPLY_HEALTH_COLD:
-			case POWER_SUPPLY_HEALTH_HOT:
-				adapter_vol = EPP_VOL_THRESHOLD;
-				icl_curr = SCREEN_OFF_FUL_CURRENT;
-				break;
-			default:
-				break;
-		}
-	}
-
-	if ((di->status == FULL_MODE) && (di->vout > BPP_VOL_THRESHOLD)
-		&& (adapter_vol == VBUCK_FULL_VOL)) {
-		dev_info (di->dev, "vin set failed, reset vin to 7V\n");
-		idtp922x_set_adap_vol(di, VBUCK_FULL_VOL);
-	}
-
 	if (adapter_vol > 0 && adapter_vol != di->last_vin) {
 		idtp922x_set_adap_vol(di, adapter_vol);
 		vin_inc = 1;
@@ -1980,12 +1589,9 @@ static void idtp9220_set_charging_param(struct idtp9220_device_info *di)
 			msleep(100);
 			idtp922x_set_pmi_icl(di, icl_curr);
 			di->last_icl = icl_curr;
-			if (di->is_vin_limit) {
+			if (di->is_vin_limit)
 				schedule_delayed_work(&di->vout_regulator_work,
 										msecs_to_jiffies(0));
-				schedule_delayed_work(&di->load_fod_param_work,
-										msecs_to_jiffies(10));
-			}
 		}
 	} else {
 		if (((di->tx_charger_type == ADAPTER_QC2) || (di->tx_charger_type == ADAPTER_QC3))
@@ -2007,7 +1613,9 @@ static void idtp9220_set_charging_param(struct idtp9220_device_info *di)
 	printk("[idtp] di->status:0x%x,adapter_vol =%d,icl_curr=%d, vbuck=%d, last_vin=%d, last_icl=%d\n",
 			di->status, adapter_vol, icl_curr, di->vbuck, di->last_vin, di->last_icl);
 
-	if (adapter_vol == ADAPTER_EPP_MI_VOL || adapter_vol == ADAPTER_BPP_QC_VOL) {
+	if (adapter_vol == ADAPTER_EPP_MI_VOL ||
+		adapter_vol == ADAPTER_BPP_QC_VOL ||
+			adapter_vol == VBUCK_FULL_VOL) {
 		if (vin_inc && (!di->is_vin_limit && !di->is_epp_qc3))
 			schedule_delayed_work(&di->cmd_check_work,
 						msecs_to_jiffies(8000));
@@ -2034,16 +1642,15 @@ static void idtp9220_wpc_det_work(struct work_struct *work)
 	if (gpio_is_valid(di->dt_props.wpc_det_gpio)) {
 		ret = gpio_get_value(di->dt_props.wpc_det_gpio);
 		if (ret) {
-			dev_info(di->dev, "power_good high, wireless attached\n");
 			/* check if mophie tx after 100ms */
 			schedule_delayed_work(&di->mophie_tx_work, msecs_to_jiffies(100));
 			/* check dc present to judge device skewing */
 			schedule_delayed_work(&di->dc_check_work, msecs_to_jiffies(2500));
 			di->power_good_flag = 1;
 			val.intval = 1;
+			idtp9220_int_enable(di);
 		}
 		else {
-			dev_info(di->dev, "power_good low, wireless detached\n");
 			cancel_delayed_work(&di->dc_check_work);
 			di->power_good_flag = 0;
 			val.intval = 0;
@@ -2064,9 +1671,9 @@ static void idtp9220_irq_work(struct work_struct *work)
 	u16 int_val = 0;
 	int rc = 0;
 	u8 recive_data[5] = {0};
-	static int retry;
-	static int retry_id;
-	static int retry_count;
+	static int retry = 0;
+	static int retry_id = 0;
+	static int retry_count = 0;
 	int tx_vin = 0;
 	int irq_level;
 
@@ -2077,8 +1684,7 @@ static void idtp9220_irq_work(struct work_struct *work)
 		irq_level = -1;
 		return;
 	}
-	if (irq_level) {
-		dev_info(di->dev, "irq is high level, ignore%d\n", irq_level);
+	if(irq_level) {
 		return;
 	}
 
@@ -2101,10 +1707,16 @@ static void idtp9220_irq_work(struct work_struct *work)
 		idtp922x_clrInt(di, clr_buf, 2);
 		msleep(5);
 	}
+	if ((int_val & INT_OV_CURR) || (int_val & INT_OV_TEMP)) {
+		dev_info(di->dev, "[idt] ocp or otp found \n");
+		schedule_delayed_work(&di->chg_monitor_work,
+						msecs_to_jiffies(0));
+		goto out;
+	}
 
-	if (int_val & INT_VOUT_ON) {
+	if(int_val & INT_VOUT_ON) {
 		di->epp = idtp9220_get_power_profile(di);
-		if (di->epp) {
+		if(di->epp) {
 			di->power_max = idtp9220_get_power_max(di);
 			schedule_delayed_work(&di->epp_connect_load_work,
 							msecs_to_jiffies(0));
@@ -2118,9 +1730,7 @@ static void idtp9220_irq_work(struct work_struct *work)
 
 	if (int_val & INT_VSWITCH_SUCESS) {
 		schedule_delayed_work(&di->vout_regulator_work,
-							msecs_to_jiffies(0));
-		schedule_delayed_work(&di->load_fod_param_work,
-							msecs_to_jiffies(10));
+							msecs_to_jiffies(50));
 		cancel_delayed_work(&di->cmd_check_work);
 		goto out;
 	}
@@ -2132,13 +1742,20 @@ static void idtp9220_irq_work(struct work_struct *work)
 	}
 
 
-	if (int_val & INT_AUTH_SUCESS) {
+	if(int_val & INT_AUTH_SUCESS) {
 		idtp922x_request_uuid(di, di->epp);
 		goto out;
 	}
+/*
+	idtp9220_get_signal_strength(di);
+	di->tx_charger_type = ADAPTER_QC3;
+	schedule_delayed_work(&di->chg_monitor_work,
+						msecs_to_jiffies(0));
+	goto out;
+*/
 
 	if ((int_val & INT_IDAUTH_FAIL) || (int_val & INT_AUTH_FAIL) || int_val == 0) {
-		if (((int_val & INT_AUTH_FAIL) || (int_val == 0)) && (retry < 5)){
+		if(((int_val & INT_AUTH_FAIL) || (int_val == 0)) && (retry < 5)){
 			idtp9220_send_device_auth(di);
 			retry++;
 			dev_info(di->dev, "[idtp] dev auth failed retry %d\n", retry);
@@ -2153,7 +1770,6 @@ static void idtp9220_irq_work(struct work_struct *work)
 			retry_id = 0;
 		}
 		di->tx_charger_type = ADAPTER_AUTH_FAILED;
-		dev_info(di->dev, "[idtp] auth failed tx charger type set %d\n", di->tx_charger_type);
 
 		schedule_delayed_work(&di->rx_vout_work,
 							msecs_to_jiffies(0));
@@ -2162,6 +1778,12 @@ static void idtp9220_irq_work(struct work_struct *work)
 		goto out;
 	} else
 		retry = 0;
+/*
+	if (int_val & INT_IDAUTH_FAIL) {
+		idtp922x_request_adapter(di);
+		goto out;
+	}
+*/
 
 	if (int_val & INT_SEND_TIMEOUT) {
 		if (retry_count < 3) {
@@ -2190,9 +1812,7 @@ static void idtp9220_irq_work(struct work_struct *work)
 
 		switch (recive_data[0]) {
 		case BC_TX_HWID:
-			dev_info(di->dev, "[idt] TX chip_vendor:0x%x, module:0x%x, hw:0x%x and power:0x%x\n",
-						recive_data[4],recive_data[2],recive_data[3],recive_data[1]);
-			if (recive_data[4] == 0x01 &&
+			if(recive_data[4] == 0x01 &&
 				recive_data[2] == 0x2 &&
 				recive_data[3] == 0x8 &&
 				recive_data[1] == 0x6)
@@ -2202,27 +1822,22 @@ static void idtp9220_irq_work(struct work_struct *work)
 			idtp922x_request_adapter(di);
 			break;
 		case BC_TX_COMPATIBLE_HWID:
-			dev_info(di->dev, "[idt] TX hwid: 0x%x 0x%x\n",
-						recive_data[1],recive_data[2]);
-			if (recive_data[1] == 0x12 && recive_data[2])
+			if(recive_data[1] == 0x12 && recive_data[2])
 				di->is_compatible_hwid = 1;
-			if (recive_data[1] == 0x16 && recive_data[2] == 0x11)
+			if(recive_data[1] == 0x16 && recive_data[2] == 0x11)
 				di->is_f1_tx = 1;
 			idtp922x_request_adapter(di);
 			break;
 		case BC_ADAPTER_TYPE:
-			dev_info(di->dev, "[idt]adapter type: %d\n", recive_data[1]);
-
 			if (di->is_car_tx && (recive_data[1] == ADAPTER_XIAOMI_QC3))
 
 				di->tx_charger_type = ADAPTER_ZIMI_CAR_POWER;
 			else
 				di->tx_charger_type = recive_data[1];
 
-			if (!di->epp && (di->tx_charger_type == ADAPTER_QC3 ||
+			if(!di->epp && (di->tx_charger_type == ADAPTER_QC3 ||
 						di->tx_charger_type == ADAPTER_QC2)) {
 				idtp922x_set_adap_vol(di, ADAPTER_BPP_VOL);
-				dev_info(di->dev, "[idt]bpp mode set 5v first\n");
 			}
 			schedule_delayed_work(&di->rx_vout_work,
 								msecs_to_jiffies(100));
@@ -2233,17 +1848,14 @@ static void idtp9220_irq_work(struct work_struct *work)
 			break;
 		case BC_READ_Vin:
 			tx_vin = recive_data[1] | (recive_data[2] << 8);
-			if (!di->power_off_mode) {
+			if(!di->power_off_mode) {
 				if (di->epp)
 					idtp922x_set_adap_vol(di, ADAPTER_EPP_MI_VOL);
 				else
 					idtp922x_set_adap_vol(di, ADAPTER_BPP_QC_VOL);
 			}
-			dev_info(di->dev, "[idt] tx vin : %d\n", tx_vin);
 			break;
 		case BC_RX_ID_AUTH:
-			dev_info(di->dev, "[idt] ID Auth retry success: 0x%x, 0x%x\n",
-						recive_data[1],recive_data[2]);
 			idtp9220_send_device_auth(di);
 			break;
 		default:
@@ -2277,12 +1889,12 @@ static irqreturn_t idtp9220_irq_handler(int irq, void *dev_id)
 
 static int idtp9220_irq_request(struct idtp9220_device_info *di)
 {
-	int ret = 0;
+    int ret = 0;
 
-	if (!di->irq) {
-		dev_err(di->dev, "%s: irq is wrong\n", __func__);
-		return -EINVAL;
-	}
+    if (!di->irq) {
+	dev_err(di->dev, "%s: irq is wrong\n", __func__);
+	return -EINVAL;
+    }
 
 	ret = request_irq(di->irq, idtp9220_irq_handler,
 			  IRQF_TRIGGER_FALLING, di->name, di);
@@ -2292,7 +1904,7 @@ static int idtp9220_irq_request(struct idtp9220_device_info *di)
 	}
 
 	ret = enable_irq_wake(di->irq);
-	if (ret) {
+	if(ret) {
 		dev_err(di->dev, "%s: enable_irq_wake failed\n", __func__);
 		return ret;
 	}
@@ -2310,13 +1922,14 @@ static int idtp9220_irq_request(struct idtp9220_device_info *di)
 	}
 
 	ret = enable_irq_wake(di->wpc_irq);
-	if (ret) {
+	if(ret) {
 		dev_err(di->dev, "%s: enable_irq_wake failed\n", __func__);
 		return ret;
 	}
 
-	return 0;
+    return 0;
 }
+
 
 static struct regmap_config i2c_idtp9220_regmap_config = {
 	.reg_bits  = 16,
@@ -2399,7 +2012,7 @@ static int idtp9220_set_prop(struct power_supply *psy,
 		break;
 	case POWER_SUPPLY_PROP_INPUT_VOLTAGE_REGULATION:
 		data = val->intval/1000;
-		if (data >= 6000) {
+		if(data >= 6000) {
 			idtp9220_set_vout_regulator(di, data);
 			dev_info(di->dev, "[idt] set buck %s\n", __func__);
 		}
@@ -2440,67 +2053,23 @@ static const struct power_supply_desc idtp_psy_desc = {
 	.property_is_writeable = idtp9220_prop_is_writeable,
 };
 
-#ifdef IDTP9220_SRAM_UPDATE
-static void idtp9220_sram_update_work(struct work_struct *work)
-{
-	struct idtp9220_device_info *di =
-		container_of(work, struct idtp9220_device_info,
-				sram_update_work.work);
-	u8 data;
-	int size = sizeof(idt_firmware_sram);
-	u8 buffer[size];
-	int i = 0;
-
-
-	di->bus.read(di, 0x4D, &data);
-	dev_info(di->dev, "[idtp] %s: 0x4D data:%x, (data & BIT(4)):%lu\n", __func__, data, (data & BIT(4)));
-	if (!(data & BIT(4)))
-		return;
-
-	di->bus.write_buf(di, 0x0600, idt_firmware_sram, size);
-	di->bus.read_buf(di, 0x0600, buffer, size);
-
-	while(size--)
-	{
-		if (idt_firmware_sram[i] == buffer[i])
-		{
-			printk("buffer[%d]:0x%x", i, buffer[i]);
-		} else
-		{
-			printk("[idt] sram data is not right\n");
-			return;
-		}
-		i++;
-	}
-
-	di->bus.write(di, 0x4F, 0x5A);
-
-	di->bus.write(di, 0x4E, BIT(6));
-
-	mdelay(1000);
-	di->bus.read(di, 0x4D, &data);
-	dev_info(di->dev, "[idtp] %s: 0x4D data:%x\n", __func__, data);
-}
-#endif
-
-
 static int idtp9220_probe(struct i2c_client *client,
 			  const struct i2c_device_id *id)
 {
-	int ret = 0;
+    int ret = 0;
 	struct idtp9220_device_info *di;
 	struct i2c_adapter *adapter = to_i2c_adapter(client->dev.parent);
 	struct power_supply_config idtp_cfg = {};
 
 	if (!i2c_check_functionality(adapter, I2C_FUNC_SMBUS_BYTE)) {
-		dev_err(&client->dev, "i2c check functionality failed!\n");
-		return -EIO;
+	    dev_err(&client->dev, "i2c check functionality failed!\n");
+	    return -EIO;
 	}
 
 	di = devm_kzalloc(&client->dev, sizeof(*di), GFP_KERNEL);
 	if (!di) {
-		dev_err(&client->dev, "i2c allocated device info data failed!\n");
-		return -ENOMEM;
+	    dev_err(&client->dev, "i2c allocated device info data failed!\n");
+	    return -ENOMEM;
 	}
 
 	di->name = IDT_DRIVER_NAME;
@@ -2510,7 +2079,7 @@ static int idtp9220_probe(struct i2c_client *client,
 	di->status = NORMAL_MODE;
 	di->regmap = devm_regmap_init_i2c(client, &i2c_idtp9220_regmap_config);
 	if (!di->regmap)
-		return -ENODEV;
+	    return -ENODEV;
 	di->bus.read = idtp9220_read;
 	di->bus.write = idtp9220_write;
 	di->bus.read_buf = idtp9220_read_buffer;
@@ -2519,11 +2088,6 @@ static int idtp9220_probe(struct i2c_client *client,
 	INIT_DELAYED_WORK(&di->wpc_det_work, idtp9220_wpc_det_work);
 	mutex_init(&di->read_lock);
 	mutex_init(&di->write_lock);
-/*
-#ifdef CONFIG_DRM
-	mutex_init(&di->screen_lock);
-#endif
-*/
 	device_init_wakeup(&client->dev, true);
 	i2c_set_clientdata(client, di);
 	g_di = di;
@@ -2549,28 +2113,15 @@ static int idtp9220_probe(struct i2c_client *client,
 		goto cleanup;
 	}
 
-/*
- *	this func write config to otp when init, due to the config will be
- *	write to otp in factory, so delete it.
- *
-
-
-	if (!program_fw(di, 0x0000, idt_firmware_otp, sizeof(idt_firmware_otp))) {
-		dev_err(&client->dev, "program fw failed.\n");
-		//goto cleanup;
-	}
-*/
-
-
-	if (sysfs_create_group(&client->dev.kobj, &sysfs_group_attrs)) {
+	if(sysfs_create_group(&client->dev.kobj, &sysfs_group_attrs)) {
 		dev_err(&client->dev, "create sysfs attrs failed!\n");
 		ret = -EIO;
 		goto cleanup;
 	}
 	idtp_cfg.drv_data = di;
 	di->idtp_psy = power_supply_register(di->dev,
-		  &idtp_psy_desc,
-		  &idtp_cfg);
+			&idtp_psy_desc,
+			&idtp_cfg);
 
 	INIT_DELAYED_WORK(&di->chg_monitor_work,idtp9220_monitor_work);
 	INIT_DELAYED_WORK(&di->chg_detect_work,idtp9220_chg_detect_work);
@@ -2578,7 +2129,6 @@ static int idtp9220_probe(struct i2c_client *client,
 	INIT_DELAYED_WORK(&di->epp_connect_load_work,idtp9220_epp_connect_load_work);
 	INIT_DELAYED_WORK(&di->cmd_check_work,idtp9220_cmd_check_work);
 	INIT_DELAYED_WORK(&di->vout_regulator_work,idtp9220_vout_regulator_work);
-	INIT_DELAYED_WORK(&di->load_fod_param_work,idtp9220_load_fod_param_work);
 	INIT_DELAYED_WORK(&di->rx_vout_work,idtp9220_rx_vout_work);
 	INIT_DELAYED_WORK(&di->dc_check_work,idtp9220_dc_check_work);
 	INIT_DELAYED_WORK(&di->fast_operate_work,idtp9220_fast_operate_work);
@@ -2587,13 +2137,10 @@ static int idtp9220_probe(struct i2c_client *client,
 	INIT_DELAYED_WORK(&di->qc2_f1_tx_work, idtp9220_qc2_f1_tx_work);
 	INIT_DELAYED_WORK(&di->qc3_epp_work, idtp9220_qc3_epp_work);
 
+
 	dev_info(di->dev, "[idt] success probe idtp922x driver\n");
 	schedule_delayed_work(&di->chg_detect_work, 3 * HZ);
 
-#ifdef IDTP9220_SRAM_UPDATE
-	INIT_DELAYED_WORK(&di->sram_update_work,idtp9220_sram_update_work);
-	schedule_delayed_work(&di->sram_update_work, 10 * HZ);
-#endif
 	return 0;
 
 cleanup:
@@ -2649,6 +2196,6 @@ static struct i2c_driver idtp9220_driver = {
 
 module_i2c_driver(idtp9220_driver);
 
-MODULE_AUTHOR("bsp@mobvoi.com");
+MODULE_AUTHOR("bsp-charging@xiaomi.com");
 MODULE_DESCRIPTION("IDTP9220 Wireless Power Charger Monitor driver");
 MODULE_LICENSE("GPL v2");

@@ -1,4 +1,4 @@
-/* Copyright (c) 2015-2018, The Linux Foundation. All rights reserved.
+/* Copyright (c) 2015-2019, The Linux Foundation. All rights reserved.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 and
@@ -17,6 +17,7 @@
 #include <linux/errno.h>
 #include <linux/debugfs.h>
 #include <linux/ipa_mhi.h>
+#include <linux/msm_ep_pcie.h>
 #include "mhi_hwio.h"
 #include "mhi_sm.h"
 #include <linux/interrupt.h>
@@ -445,36 +446,41 @@ static int mhi_sm_change_to_M0(void)
 
 	old_state = mhi_sm_ctx->mhi_state;
 
-	if (old_state == MHI_DEV_M0_STATE) {
+	switch (old_state) {
+	case MHI_DEV_M0_STATE:
 		MHI_SM_DBG("Nothing to do, already in M0 state\n");
 		res = 0;
 		goto exit;
-	} else if (old_state == MHI_DEV_M3_STATE ||
-				old_state == MHI_DEV_READY_STATE) {
-		/*  Retrieve MHI configuration*/
-		res = mhi_dev_config_outbound_iatu(mhi_sm_ctx->mhi_dev);
-		if (res) {
-			MHI_SM_ERR("Fail to configure iATU, returned %d\n",
-			res);
-			goto exit;
-		}
+	case MHI_DEV_M3_STATE:
+	case MHI_DEV_READY_STATE:
 		res = ep_pcie_get_msi_config(mhi_sm_ctx->mhi_dev->phandle,
 			&cfg);
 		if (res) {
 			MHI_SM_ERR("Error retrieving pcie msi logic\n");
 			goto exit;
 		}
-		res = mhi_pcie_config_db_routing(mhi_sm_ctx->mhi_dev);
-		if (res) {
-			MHI_SM_ERR("Error configuring db routing\n");
-			goto exit;
+		if (mhi_sm_ctx->mhi_dev->use_ipa) {
+			/*  Retrieve MHI configuration*/
+			res = mhi_dev_config_outbound_iatu(mhi_sm_ctx->mhi_dev);
+			if (res) {
+				MHI_SM_ERR("Fail to configure iATU, ret: %d\n",
+									res);
+				goto exit;
+			}
 
+			res = mhi_pcie_config_db_routing(mhi_sm_ctx->mhi_dev);
+			if (res) {
+				MHI_SM_ERR("Error configuring db routing\n");
+				goto exit;
+			}
 		}
-	} else {
+		break;
+	default:
 		MHI_SM_ERR("unexpected old_state: %s\n",
 			mhi_sm_mstate_str(old_state));
 		goto exit;
 	}
+
 	mhi_sm_mmio_set_mhistatus(MHI_DEV_M0_STATE);
 
 	/* Tell the host, device move to M0 */
@@ -594,15 +600,22 @@ exit:
 static int mhi_sm_wakeup_host(enum mhi_dev_event event)
 {
 	int res = 0;
+	enum ep_pcie_event pcie_event;
 
 	MHI_SM_FUNC_ENTRY();
 
 	if (mhi_sm_ctx->mhi_state == MHI_DEV_M3_STATE) {
 		/*
-		 * ep_pcie driver is responsible to send the right wakeup
-		 * event, assert WAKE#, according to Link state
+		 * Check and send D3_HOT to enable waking up the host
+		 * using inband PME.
 		 */
-		res = ep_pcie_wakeup_host(mhi_sm_ctx->mhi_dev->phandle);
+		if (mhi_sm_ctx->d_state == MHI_SM_EP_PCIE_D3_HOT_STATE)
+			pcie_event = EP_PCIE_EVENT_PM_D3_HOT;
+		else
+			pcie_event = EP_PCIE_EVENT_PM_D3_COLD;
+
+		res = ep_pcie_wakeup_host(mhi_sm_ctx->mhi_dev->phandle,
+								pcie_event);
 		if (res) {
 			MHI_SM_ERR("Failed to wakeup MHI host, returned %d\n",
 				res);
@@ -955,6 +968,8 @@ int mhi_dev_sm_exit(struct mhi_dev *mhi_dev)
 	mhi_sm_debugfs_destroy();
 	flush_workqueue(mhi_sm_ctx->mhi_sm_wq);
 	destroy_workqueue(mhi_sm_ctx->mhi_sm_wq);
+	/* Initiate MHI IPA reset */
+	ipa_mhi_destroy();
 	ipa_dma_destroy();
 	mutex_destroy(&mhi_sm_ctx->mhi_state_lock);
 	devm_kfree(mhi_dev->dev, mhi_sm_ctx);
@@ -1185,7 +1200,7 @@ void mhi_dev_sm_pcie_handler(struct ep_pcie_notify *notify)
 		spin_lock_irqsave(&mhi_sm_ctx->mhi_dev->lock, flags);
 		if ((mhi_sm_ctx->mhi_dev->mhi_int) &&
 				(mhi_sm_ctx->mhi_dev->mhi_int_en)) {
-			disable_irq(mhi_sm_ctx->mhi_dev->mhi_irq);
+			disable_irq_nosync(mhi_sm_ctx->mhi_dev->mhi_irq);
 			mhi_sm_ctx->mhi_dev->mhi_int_en = false;
 			MHI_SM_DBG("Disable MHI IRQ during D3 HOT");
 		}
@@ -1359,7 +1374,7 @@ static ssize_t mhi_sm_debugfs_write(struct file *file,
 	if (sizeof(dbg_buff) < count + 1)
 		return -EFAULT;
 
-	missing = copy_from_user(dbg_buff, ubuf, count);
+	missing = copy_from_user(dbg_buff, ubuf, min(sizeof(dbg_buff), count));
 	if (missing)
 		return -EFAULT;
 

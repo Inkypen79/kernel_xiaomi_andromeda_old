@@ -142,6 +142,7 @@
 #define ADAPTER_XIAOMI_QC3    0x09
 #define ADAPTER_XIAOMI_PD     0x0a
 #define ADAPTER_ZIMI_CAR_POWER    0x0b
+#define ADAPTER_XIAOMI_PD_40W     0x0c
 
 #define NORMAL_MODE 0x1
 #define TAPER_MODE  0x2

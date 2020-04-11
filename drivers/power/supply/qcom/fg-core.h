@@ -1,4 +1,4 @@
-/* Copyright (c) 2016-2018, The Linux Foundation. All rights reserved.
+/* Copyright (c) 2016-2019, The Linux Foundation. All rights reserved.
  * Copyright (C) 2019 XiaoMi, Inc.
  *
  * This program is free software; you can redistribute it and/or modify
@@ -185,6 +185,8 @@ enum fg_sram_param_id {
 	FG_SRAM_MONOTONIC_SOC,
 	FG_SRAM_VOLTAGE_PRED,
 	FG_SRAM_OCV,
+	FG_SRAM_VBAT_FLT,
+	FG_SRAM_VBAT_TAU,
 	FG_SRAM_VBAT_FINAL,
 	FG_SRAM_IBAT_FINAL,
 	FG_SRAM_ESR,
@@ -222,6 +224,7 @@ enum fg_sram_param_id {
 	FG_SRAM_KI_COEFF_MED_CHG,
 	FG_SRAM_KI_COEFF_HI_CHG,
 	FG_SRAM_KI_COEFF_FULL_SOC,
+	FG_SRAM_KI_COEFF_CUTOFF,
 	FG_SRAM_ESR_TIGHT_FILTER,
 	FG_SRAM_ESR_BROAD_FILTER,
 	FG_SRAM_SLOPE_LIMIT,
@@ -406,22 +409,6 @@ static const struct fg_pt fg_tsmc_osc_table[] = {
 	{  90,		444992 },
 };
 
-#define BATT_MA_AVG_SAMPLES		8
-struct batt_params {
-	bool		update_now;
-	int		batt_raw_soc;
-	int		batt_soc;
-	int		samples_num;
-	int		samples_index;
-	int		batt_ma_avg_samples[BATT_MA_AVG_SAMPLES];
-	int		batt_ma_avg;
-	int		batt_ma_prev;
-	int		batt_ma;
-	int		batt_mv;
-	int		batt_temp;
-	struct timespec	last_soc_change_time;
-};
-
 struct fg_memif {
 	struct fg_dma_address	*addr_map;
 	int			num_partitions;
@@ -473,6 +460,7 @@ struct fg_dev {
 	int			delta_soc;
 	int			last_msoc;
 	int			last_recharge_volt_mv;
+	int			vbatt_full_volt_uv;
 	int			vbat_critical_low_count;
 	bool			profile_available;
 	enum prof_load_status	profile_load_status;
@@ -486,9 +474,8 @@ struct fg_dev {
 	bool			use_dma;
 	bool			qnovo_enable;
 	bool			empty_restart_fg;
+	bool			input_present;
 	enum fg_version		version;
-	struct batt_params	param;
-	struct delayed_work	soc_monitor_work;
 	struct completion	soc_update;
 	struct completion	soc_ready;
 	struct delayed_work	profile_load_work;
@@ -527,6 +514,8 @@ struct fg_dbgfs {
 	u32				addr;
 };
 
+extern int fg_decode_voltage_24b(struct fg_sram_param *sp,
+	enum fg_sram_param_id id, int val);
 extern int fg_decode_voltage_15b(struct fg_sram_param *sp,
 	enum fg_sram_param_id id, int val);
 extern int fg_decode_current_16b(struct fg_sram_param *sp,
@@ -551,7 +540,6 @@ extern int fg_get_sram_prop(struct fg_dev *fg, enum fg_sram_param_id id,
 	int *val);
 extern int fg_get_msoc_raw(struct fg_dev *fg, int *val);
 extern int fg_get_msoc(struct fg_dev *fg, int *val);
-extern int fg_get_real_msoc(struct fg_dev *fg, int *val);
 extern const char *fg_get_battery_type(struct fg_dev *fg);
 extern int fg_get_battery_resistance(struct fg_dev *fg, int *val);
 extern int fg_get_battery_voltage(struct fg_dev *fg, int *val);

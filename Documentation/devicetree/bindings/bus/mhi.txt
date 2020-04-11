@@ -33,6 +33,20 @@ Main node properties:
 	Set the length of buffer size to allocate. If not default
 	size MHI_MAX_MTU will be used.
 
+- mhi,name
+  Usage: optional
+  Value type: <string>
+  Definition: Name assigned to the controller for cases where caller is not an
+	MHI client.
+	Use "esoc" followed by numbers starting from 0 for external SOC's or
+	any other relevant names.
+
+- mhi,sfr-support
+  Usage: optional
+  Value type: <bool>
+  Definition: Set to true if MHI device supports sending subsystem failure
+	reason upon assert in case PCIe link is functional.
+
 ============================
 mhi channel node properties:
 ============================
@@ -97,6 +111,8 @@ mhi channel node properties:
 	1 = accept skb
 	2 = accept scatterlist
 	3 = offload channel, does not accept any transfer type
+	4 = accept pre-mapped buffers
+	5 = rsc channel type, accept pre-mapped buffers
 
 - mhi,doorbell-mode
   Usage: required

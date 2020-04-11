@@ -1,4 +1,4 @@
-/* Copyright (c) 2016-2018, The Linux Foundation. All rights reserved.
+/* Copyright (c) 2016-2019, The Linux Foundation. All rights reserved.
  * Copyright (C) 2019 XiaoMi, Inc.
  *
  * This program is free software; you can redistribute it and/or modify
@@ -26,9 +26,25 @@
 #define MAX_LINE_LENGTH			(ADDR_LEN + (ITEMS_PER_LINE *	\
 					CHARS_PER_ITEM) + 1)		\
 
-#define VOLTAGE_15BIT_MASK	GENMASK(14, 0)
 #define MAX_READ_TRIES		5
 
+#define VOLTAGE_24BIT_MSB_MASK	GENMASK(27, 16)
+#define VOLTAGE_24BIT_LSB_MASK	GENMASK(11, 0)
+int fg_decode_voltage_24b(struct fg_sram_param *sp,
+	enum fg_sram_param_id id, int value)
+{
+	int msb, lsb, val;
+
+	msb = value & VOLTAGE_24BIT_MSB_MASK;
+	lsb = value & VOLTAGE_24BIT_LSB_MASK;
+	val = (msb >> 4) | lsb;
+	sp[id].value = div_s64((s64)val * sp[id].denmtr, sp[id].numrtr);
+	pr_debug("id: %d raw value: %x decoded value: %x\n", id, value,
+			sp[id].value);
+	return sp[id].value;
+}
+
+#define VOLTAGE_15BIT_MASK	GENMASK(14, 0)
 int fg_decode_voltage_15b(struct fg_sram_param *sp,
 				enum fg_sram_param_id id, int value)
 {
@@ -899,30 +915,6 @@ int fg_get_msoc(struct fg_dev *fg, int *msoc)
 		*msoc = 0;
 	else if (*msoc >= FULL_SOC_REPORT_THR - 4 && *msoc <= FULL_SOC_REPORT_THR - 3 && fg->report_full)
 		*msoc = DIV_ROUND_CLOSEST(*msoc * FULL_CAPACITY, FULL_SOC_RAW);
-	else
-		*msoc = DIV_ROUND_CLOSEST((*msoc - 1) * (FULL_CAPACITY - 2),
-				FULL_SOC_RAW - 2) + 1;
-	return 0;
-}
-
-int fg_get_real_msoc(struct fg_dev *fg, int *msoc)
-{
-	int rc;
-
-	rc = fg_get_msoc_raw(fg, msoc);
-	if (rc < 0)
-		return rc;
-
-	/*
-	 * To have better endpoints for 0 and 100, it is good to tune the
-	 * calculation discarding values 0 and 255 while rounding off. Rest
-	 * of the values 1-254 will be scaled to 1-99. DIV_ROUND_UP will not
-	 * be suitable here as it rounds up any value higher than 252 to 100.
-	 */
-	if (*msoc == FULL_SOC_RAW)
-		*msoc = 100;
-	else if (*msoc == 0)
-		*msoc = 0;
 	else
 		*msoc = DIV_ROUND_CLOSEST((*msoc - 1) * (FULL_CAPACITY - 2),
 				FULL_SOC_RAW - 2) + 1;
