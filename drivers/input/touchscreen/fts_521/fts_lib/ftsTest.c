@@ -3281,7 +3281,7 @@ int production_test_ss_hover_raw(char *path_limits, int stop_on_fail,
 	SelfSenseFrame ssHoverRawFrame;
 	int count_fail = 0;
 
-	ret = fts_write(hover_cnt, sizeof(hover_cnt));
+	ret = fts_write_dma_safe(hover_cnt, sizeof(hover_cnt));
 	if (ret != OK) {
 		logError(1,
 			 "%s hover clear count ERROR = %d\n",tag, ret);
