@@ -521,6 +521,15 @@ static ssize_t fingerdown_wait_set(struct device *dev,
 }
 static DEVICE_ATTR(fingerdown_wait, S_IWUSR, NULL, fingerdown_wait_set);
 
+static ssize_t vendor_update(struct device *dev,
+	struct device_attribute *attr,
+	const char *buf, size_t count)
+{
+	int rc;
+	return rc ? rc : count;
+}
+static DEVICE_ATTR(vendor, S_IWUSR, NULL, vendor_update);
+
 static ssize_t irq_enable_set(struct device *dev,
 	struct device_attribute *attr,
 	const char *buf, size_t count)
@@ -555,6 +564,16 @@ static ssize_t screen_status_get(struct device *dev, struct device_attribute *at
 }
 static DEVICE_ATTR(screen_status, S_IRUSR | S_IRGRP, screen_status_get, NULL);
 
+static ssize_t vreg_op_cnt_set(struct device *dev, struct device_attribute *attr,
+		const char *buf, size_t count)
+{
+	char value[64] = {0};
+
+	snprintf(value, sizeof(value), "%s", buf);
+	return count;
+}
+static DEVICE_ATTR(vreg_op_cnt, S_IWUSR, NULL, vreg_op_cnt_set);
+
 static struct attribute *attributes[] = {
 	&dev_attr_pinctl_set.attr,
 	&dev_attr_device_prepare.attr,
@@ -566,6 +585,8 @@ static struct attribute *attributes[] = {
 	&dev_attr_irq.attr,
 	&dev_attr_screen_status.attr,
 	&dev_attr_fingerdown_wait.attr,
+	&dev_attr_vendor.attr,
+	&dev_attr_vreg_op_cnt.attr,
 	NULL
 };
 
